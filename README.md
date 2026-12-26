@@ -49,6 +49,66 @@ Based on configurable temperature hysteresis setpoints, it controls dual 5 V Noc
 * **One-Wire Pull-Up:** Incorporates a 4.7 kΩ pull-up resistor between the 3.3 V rail and the data line on GPIO 15.
 * **Fan Switching Outputs:** Control logic drives the isolated SSR for Regulator 2 / Fan 2; verify exact GPIO assignments against `main.py` before bench testing (legacy notes referenced GPIO 14 / GPIO 13).
 
+### Power & Signal Wiring Diagram (48 V & 5 V Rails)
+
+```mermaid
+flowchart LR
+    subgraph SRC["48 V LiFePO4 Supply"]
+        BAT["48 V Bus (Cerbo GX Supply)<br/>Downstream of 3.15 A Fuse"]
+        FUSE["Inline Branch Fuse<br/>(500 mA - 1 A, DC Rated)"]
+    end
+
+    subgraph BUS["Distribution (WAGO 221-415)"]
+        W_VIN["WAGO VIN (48 V+)"]
+        W_GND["WAGO GND (48 V-)"]
+        TVS["1.5KE62A TVS Diode<br/>(Across VIN / GND)"]
+    end
+
+    subgraph M1["Rail 1: Always-On (48 V → 5 V)"]
+        C1["Local Caps at Pins:<br/>47 µF 100 V LESR + 0.1 µF 100 V"]
+        REG1["Pololu D45V5F5 #1<br/>(5 V, 500 mA)"]
+        C_OUT["5 V Buffer Cap:<br/>220 µF 10 V LESR"]
+    end
+
+    subgraph LOAD1["5 V & 3.3 V Loads (Always-On)"]
+        PICO["Raspberry Pi Pico 2 W<br/>(VSYS 5 V / GND)"]
+        FAN1["Noctua NF-A8 5V #1<br/>(0.15 A)"]
+        DS["4× DS18B20 Probes<br/>(3V3, GND, GP15 + 4.7 kΩ Pull-Up)"]
+    end
+
+    subgraph SW["Isolated 48 V Switch"]
+        SSR["Pololu Isolated SSR<br/>(SPST, 60 V, 7 A)"]
+    end
+
+    subgraph M2["Rail 2: Switched Boost (48 V → 5 V)"]
+        C2["Local Caps at Pins:<br/>47 µF 100 V LESR + 0.1 µF 100 V"]
+        REG2["Pololu D45V5F5 #2<br/>(5 V, 500 mA)"]
+    end
+
+    subgraph LOAD2["5 V Load (Boost)"]
+        FAN2["Noctua NF-A8 5V #2<br/>(0.15 A)"]
+    end
+
+    BAT -->|"48 V+"| FUSE --> W_VIN
+    BAT -->|"48 V-"| W_GND
+    W_VIN --- TVS --- W_GND
+
+    W_VIN -->|"48 V+"| C1 --> REG1
+    W_GND -->|"48 V-"| C1
+    REG1 -->|"5 V OUT"| C_OUT
+    C_OUT --> PICO
+    C_OUT --> FAN1
+    PICO <-->|"3V3 / GP15"| DS
+
+    PICO -->|"GPIO / GND<br/>(3.3 V Isolated Control)"| SSR
+    W_VIN -->|"48 V+ (Load In)"| SSR
+    SSR -->|"48 V+ (Switched)"| C2 --> REG2
+    W_GND -->|"48 V-"| C2
+    REG2 -->|"5 V OUT"| FAN2
+```
+
+*Note: Mount each `47 µF 100 V` + `0.1 µF 100 V` capacitor pair with the shortest possible leads directly across `VIN` and `GND` on the `D45V5F5` boards—not inside the WAGO blocks.*
+
 ### Power Protection & Decoupling Notes
 
 * **Headroom warning:** A 48 V LiFePO₄ pack with a 57.6 V charge ceiling leaves only **2.4 V** of margin against the 60 V SSR rating. Keep wiring short, fuse the positive feed upstream of the WAGO bus and verify clamping behaviour under load.
@@ -171,3 +231,4 @@ BOOT: Environment initialised
 ```
 
 Once bootstrapped, all future code changes pushed to your repository can be deployed directly by pressing the "Update Firmware" button within Home Assistant.
+````[cite: 3]
