@@ -49,62 +49,73 @@ Based on configurable temperature hysteresis setpoints, it controls dual 5 V Noc
 * **One-Wire Pull-Up:** Incorporates a 4.7 kΩ pull-up resistor between the 3.3 V rail and the data line on GPIO 15.
 * **Fan Switching Outputs:** Control logic drives the isolated SSR for Regulator 2 / Fan 2; verify exact GPIO assignments against `main.py` before bench testing (legacy notes referenced GPIO 14 / GPIO 13).
 
-### Power & Signal Wiring Diagram (48 V & 5 V Rails)
+### Wiring Diagrams (Split 48 V & 5 V Rails)
+
+#### 1. 48 V Supply, Protection & Switching
 
 ```mermaid
-flowchart LR
-    subgraph SRC["48 V LiFePO4 Supply"]
-        BAT["48 V Bus (Cerbo GX Supply)<br/>Downstream of 3.15 A Fuse"]
+flowchart TB
+    subgraph SRC["48 V LiFePO4 Feed"]
+        CERBO["Cerbo GX 48 V Supply<br/>(Downstream of 3.15 A Fuse)"]
         FUSE["Inline Branch Fuse<br/>(500 mA - 1 A, DC Rated)"]
     end
 
-    subgraph BUS["Distribution (WAGO 221-415)"]
-        W_VIN["WAGO VIN (48 V+)"]
-        W_GND["WAGO GND (48 V-)"]
-        TVS["1.5KE62A TVS Diode<br/>(Across VIN / GND)"]
+    subgraph WAGO["WAGO 221-415 Distribution"]
+        VIN["VIN Bus (48 V+)"]
+        GND["GND Bus (48 V-)"]
+        TVS["1.5KE62A TVS<br/>(Across VIN / GND)"]
     end
 
-    subgraph M1["Rail 1: Always-On (48 V → 5 V)"]
-        C1["Local Caps at Pins:<br/>47 µF 100 V LESR + 0.1 µF 100 V"]
-        REG1["Pololu D45V5F5 #1<br/>(5 V, 500 mA)"]
-        C_OUT["5 V Buffer Cap:<br/>220 µF 10 V LESR"]
+    subgraph P1["Regulator 1 Input (Always-On)"]
+        C1["47 µF 100 V LESR + 0.1 µF 100 V<br/>(At VIN / GND Pins)"]
+        R1_IN["D45V5F5 #1 IN"]
     end
 
-    subgraph LOAD1["5 V & 3.3 V Loads (Always-On)"]
-        PICO["Raspberry Pi Pico 2 W<br/>(VSYS 5 V / GND)"]
-        FAN1["Noctua NF-A8 5V #1<br/>(0.15 A)"]
-        DS["4× DS18B20 Probes<br/>(3V3, GND, GP15 + 4.7 kΩ Pull-Up)"]
-    end
-
-    subgraph SW["Isolated 48 V Switch"]
+    subgraph P2["Regulator 2 Input (Switched)"]
         SSR["Pololu Isolated SSR<br/>(SPST, 60 V, 7 A)"]
+        C2["47 µF 100 V LESR + 0.1 µF 100 V<br/>(At VIN / GND Pins)"]
+        R2_IN["D45V5F5 #2 IN"]
     end
 
-    subgraph M2["Rail 2: Switched Boost (48 V → 5 V)"]
-        C2["Local Caps at Pins:<br/>47 µF 100 V LESR + 0.1 µF 100 V"]
-        REG2["Pololu D45V5F5 #2<br/>(5 V, 500 mA)"]
+    CERBO --> FUSE --> VIN
+    CERBO --> GND
+    VIN --- TVS --- GND
+
+    VIN --> C1 --> R1_IN
+    GND --> C1
+
+    VIN --> SSR --> C2 --> R2_IN
+    GND --> C2
+```
+
+#### 2. 5 V / 3.3 V Rails, Control & Loads
+
+```mermaid
+flowchart TB
+    subgraph RAIL1["Rail 1: Always-On 5 V"]
+        R1_OUT["D45V5F5 #1 OUT (5 V)"]
+        C_OUT["220 µF 10 V LESR<br/>(Wi-Fi Burst Buffer)"]
+        PICO["Raspberry Pi Pico 2 W<br/>(VSYS 5 V / GND)"]
+        FAN1["Noctua NF-A8 5V #1<br/>(Always-On)"]
+        DS["4× DS18B20 Bus<br/>(3V3, GND, GP15 + 4.7 kΩ)"]
     end
 
-    subgraph LOAD2["5 V Load (Boost)"]
-        FAN2["Noctua NF-A8 5V #2<br/>(0.15 A)"]
+    subgraph CTRL["Isolated Control Link"]
+        SSR_CTRL["SSR Control Side<br/>(GPIO / GND, 3.3 V)"]
     end
 
-    BAT -->|"48 V+"| FUSE --> W_VIN
-    BAT -->|"48 V-"| W_GND
-    W_VIN --- TVS --- W_GND
+    subgraph RAIL2["Rail 2: Switched 5 V"]
+        R2_OUT["D45V5F5 #2 OUT (5 V)"]
+        FAN2["Noctua NF-A8 5V #2<br/>(Boost Fan)"]
+    end
 
-    W_VIN -->|"48 V+"| C1 --> REG1
-    W_GND -->|"48 V-"| C1
-    REG1 -->|"5 V OUT"| C_OUT
+    R1_OUT --> C_OUT
     C_OUT --> PICO
     C_OUT --> FAN1
-    PICO <-->|"3V3 / GP15"| DS
+    PICO <--> DS
 
-    PICO -->|"GPIO / GND<br/>(3.3 V Isolated Control)"| SSR
-    W_VIN -->|"48 V+ (Load In)"| SSR
-    SSR -->|"48 V+ (Switched)"| C2 --> REG2
-    W_GND -->|"48 V-"| C2
-    REG2 -->|"5 V OUT"| FAN2
+    PICO -.->|"Opto-Isolated Trigger"| SSR_CTRL
+    R2_OUT --> FAN2
 ```
 
 *Note: Mount each `47 µF 100 V` + `0.1 µF 100 V` capacitor pair with the shortest possible leads directly across `VIN` and `GND` on the `D45V5F5` boards—not inside the WAGO blocks.*
@@ -127,108 +138,4 @@ flowchart LR
 | One | 220 µF 10 V Low-ESR Electrolytic (`LC220U10`) | £0.12; 5 V output Wi-Fi burst buffer |
 | Five | `1.5KE62A` Unidirectional TVS Diode (DO-201AD) | Surge suppression (verify margin vs. 60 V SSR) |
 
-*(Still to confirm/add locally on bench: inline DC-rated fuse + holder, WAGO 221-415 blocks, 4.7 kΩ pull-up resistor and interconnect cabling.)*
-
-## Agent-Executable Runtime and Timing Specifications
-
-* **Watchdog Timeout:** 8000 ms (eight seconds). The hardware watchdog is fed on every iteration of the main loop.
-* **Exponential Backoff Sequence:** Initial backoff is 1.0 second, scaling by a multiplier of two up to a maximum cap of 60.0 seconds.
-* **Failure Threshold:** Reaching twenty consecutive failed connection attempts triggers an automatic hardware reset via `machine.reset()`.
-* **Sensor Polling Cycle:** Non-blocking 750 ms one-wire conversion delay followed by active task coordination.
-
-## MQTT Discovery and Data Contracts
-
-* **Master Availability Topic:** `homeassistant/sensor/pico_victron_controller/availability`
-* **Fan Relay Switch Topics:**
-  * Command: `homeassistant/switch/pico_victron_controller_relay/set`
-  * State: `homeassistant/switch/pico_victron_controller_relay/state`
-* **Operational Hysteresis Sliders (Configurable via MQTT):**
-  * Fan ON Threshold: `homeassistant/number/pico_victron_controller_fan_on/set`
-  * Fan OFF Threshold: `homeassistant/number/pico_victron_controller_fan_off/set`
-* **OTA Update Button Topics:**
-  * Command: `homeassistant/button/pico_victron_controller_ota/set`
-
-## Required Files for a New Installation
-
-To set up the controller on a fresh device, ensure the following files and packages are placed on the Pico root:
-
-* **`boot.py`**: Headless boot sequence watchdog, OTA validation and rollback manager (v1.6.4).
-* **`main.py`**: Core application logic, async loop, hardware drivers and MQTT management (v1.6.4).
-* **`secrets.py`**: Local operational credentials.
-* **`ugit.py`**: Handles over-the-air firmware updates.
-* **`umqtt.simple`**: Installed via Thonny's package manager for MQTT communication.
-
-## Step-by-Step Installation Instructions
-
-### Step 1: Install MicroPython Firmware
-
-1. Download the official MicroPython UF2 firmware image for the **Raspberry Pi Pico 2 W**.
-2. Hold down the **BOOTSEL** button on your Pico 2 W and plug it into your computer via USB. It will mount as a mass storage drive named `RPI-RP2`.
-3. Drag and drop the downloaded `.uf2` file onto the `RPI-RP2` drive. The Pico will flash the firmware and reboot automatically.
-
-### Step 2: Install Required Libraries via Thonny
-
-1. Open Thonny and ensure your interpreter is set to **MicroPython (Raspberry Pi Pico)**.
-2. Go to **Tools > Manage packages...**.
-3. Search for `micropython-umqtt.simple` and install it directly to your device.
-
-### Step 3: Create and Copy `secrets.py`
-
-Create a file named `secrets.py` on your computer with your local network credentials and save it to the root of the Pico:
-
-```text
-wifiSsid = "YOUR_WIFI_SSID"
-wifiPassword = "YOUR_WIFI_PASSWORD"
-mqttBroker = "YOUR_HA_MQTT_IP_OR_HOST"
-mqttUser = "mqtt_username"
-mqttPassword = "mqtt_password"
-```
-
-### Step 4: Configure and Bootstrap `ugit.py`
-
-1. Ensure `ugit.py` is saved in the root of your Pico.
-2. Run the following setup commands in the Thonny REPL to link the device to your repository and generate the local configuration:
-
-```python
-import ugit
-ugit.create_config(
-    ssid="YOUR_WIFI_SSID",
-    password="YOUR_WIFI_PASSWORD",
-    user="YOUR_GITHUB_USERNAME",
-    repository="picoVictronTempController",
-    ignore=["/README.md", "/secrets.py", "/secrets_example.py", "/config.json", "/main_backup.py", "/LICENSE", "/.gitignore"]
-)
-```
-
-3. Execute the connection and initial sync command in the REPL to pull down your latest codebase (`boot.py` and `main.py`). The `time.sleep` loop prevents socket errors by ensuring the Wi-Fi is fully connected before fetching:
-
-```python
-import ugit
-import network
-import time
-
-wlan = network.WLAN(network.STA_IF)
-wlan.active(True)
-wlan.connect("YOUR_WIFI_SSID", "YOUR_WIFI_PASSWORD")
-
-while not wlan.isconnected():
-    print("Waiting for Wi-Fi to connect...")
-    time.sleep(1)
-
-print("Wi-Fi Connected!")
-ugit.pull_all(isconnected=True)
-```
-
-### Step 5: Final Verification and Boot
-
-1. Press `Ctrl+D` in the Thonny REPL to perform a soft reset.
-2. Confirm that the system initializes cleanly without any `ImportError` or missing module exceptions. You should see output similar to the following in the REPL console:
-
-```text
-MPY: soft reboot
-BOOT: boot.py v1.6.4 starting
-BOOT: Environment initialised
-```
-
-Once bootstrapped, all future code changes pushed to your repository can be deployed directly by pressing the "Update Firmware" button within Home Assistant.
-````[cite: 3]
+*(Still to confirm/add locally on bench: inline DC-rated fuse + holder, WAGO 221-415
