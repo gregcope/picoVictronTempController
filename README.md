@@ -2,7 +2,7 @@
 
 MicroPython firmware designed for a Raspberry Pi Pico 2 W to monitor Victron system temperatures using DS18B20 one-wire temperature probes, control dual 5 V cooling fans via a split dual-regulator and isolated solid-state switch architecture, and manage secure Over-The-Air (OTA) updates via MQTT and Home Assistant discovery.
 
-> **Hardware Status (Parked / WIP — December 2026):** The power architecture has been redesigned from the legacy 12 V Mean Well rail to a single-rail 48 V LiFePO₄ → 5 V split layout using dual Pololu `D45V5F5` buck modules and a Pololu 60 V / 7 A isolated SSR. Parts are on order; firmware/GPIO wiring notes below should be verified on the bench before energising.
+> **Hardware Status (Parked / WIP — December 2026):** The power architecture has been redesigned from the legacy 12 V Mean Well rail to a single-rail 48 V LiFePO₄ → 5 V split layout using dual Pololu `D45V5F5` buck modules and a Pololu 60 V / 7 A isolated SSR. Parts are on order; firmware/GPIO wiring notes below should be verified on the bench before energising[cite: 3].
 
 ## Repository Structure
 
@@ -19,9 +19,9 @@ picoVictronTempController/
 
 ## Overview
 
-This project provides thermal monitoring and automated dual-fan cooling for a Victron equipment enclosure. It polls four DS18B20 temperature probes (`InverterBottom`, `InverterTop`, `BatteryCables` and `VictronLynx`) on a single one-wire bus, applies median filtering and delta thresholds, and publishes telemetry live to Home Assistant.
+This project provides thermal monitoring and automated dual-fan cooling for a Victron equipment enclosure. It polls four DS18B20 temperature probes (`InverterBottom`, `InverterTop`, `BatteryCables` and `VictronLynx`) on a single one-wire bus, applies median filtering and delta thresholds, and publishes telemetry live to Home Assistant[cite: 3].
 
-Based on configurable temperature hysteresis setpoints, it controls dual 5 V Noctua fans to manage airflow. To ensure equipment protection, it features an immutable hardcoded local safety failsafe independent of network connection state.
+Based on configurable temperature hysteresis setpoints, it controls dual 5 V Noctua fans to manage airflow. To ensure equipment protection, it features an immutable hardcoded local safety failsafe independent of network connection state[cite: 3].
 
 ## Architectural Decisions and Strict Constraints
 
@@ -31,7 +31,7 @@ Based on configurable temperature hysteresis setpoints, it controls dual 5 V Noc
 * **Resilient Network Management:** Employs an exponential backoff retry loop coupled with an eight-second hardware watchdog timer. If Wi-Fi or MQTT communication fails repeatedly, the system backs off before triggering a clean hardware reset.
 * **Sensor Noise Reduction:** Implements a three-sample median filter combined with a 0.3°C delta threshold to eliminate raw sensor jitter and prevent excessive MQTT database chatter.
 * **Immutable Hardware Failsafe:** The critical safety threshold (`CRITICAL_OVERRIDE_TEMP_C` at 50°C) is hardcoded locally on the device to guarantee thermal protection even if Wi-Fi drops, MQTT stalls or Home Assistant servers restart.
-* **LED:** Blink the LED on, on activity only.
+* **LED:** Blink the LED on, on activity only[cite: 3].
 
 ## Hardware Architecture and Pin Mappings
 
@@ -47,7 +47,7 @@ Based on configurable temperature hysteresis setpoints, it controls dual 5 V Noc
   * GND (Black/Blue): GND (Pin 38) — System Ground
   * Data (Yellow/White): GP15 (Pin 20) — 1-Wire Data Line
 * **One-Wire Pull-Up:** Incorporates a 4.7 kΩ pull-up resistor between the 3.3 V rail and the data line on GPIO 15.
-* **Fan Switching Outputs:** Control logic drives the isolated SSR for Regulator 2 / Fan 2; verify exact GPIO assignments against `main.py` before bench testing (legacy notes referenced GPIO 14 / GPIO 13).
+* **Fan Switching Outputs:** Control logic drives the isolated SSR for Regulator 2 / Fan 2; verify exact GPIO assignments against `main.py` before bench testing (legacy notes referenced GPIO 14 / GPIO 13)[cite: 3].
 
 ### Wiring Diagrams (Split 48 V & 5 V Rails)
 
@@ -95,37 +95,46 @@ flowchart LR
     subgraph RAIL1["Rail 1: Always-On 5 V"]
         R1_OUT["D45V5F5 #1 OUT (5 V)"]
         C_OUT["220 µF 10 V LESR<br/>(Wi-Fi Burst Buffer)"]
-        PICO["Raspberry Pi Pico 2 W<br/>(VSYS 5 V / GND)"]
+        PICO["Pico 2 W Pins<br/>VSYS (Pin 39): 5 V IN<br/>3V3 (Pin 36): 3.3 V OUT<br/>GND (Pin 38): GND<br/>GP15 (Pin 20): 1-Wire<br/>SSR GPIO: Verify main.py"]
         FAN1["Noctua NF-A8 5V #1<br/>(Always-On)"]
-        DS["4× DS18B20 Bus<br/>(3V3, GND, GP15 + 4.7 kΩ)"]
+        PULL["4.7 kΩ Pull-Up<br/>(3V3 to GP15)"]
+        subgraph DS18["4× DS18B20 Probes (1-Wire Bus)"]
+            T1["InverterBottom"]
+            T2["InverterTop"]
+            T3["BatteryCables"]
+            T4["VictronLynx"]
+        end
     end
 
-    subgraph RIGHT["Opto Switched"]
+    subgraph RIGHT["Right Column"]
         direction TB
         subgraph RAIL2["Rail 2: Switched 5 V"]
             R2_OUT["D45V5F5 #2 OUT (5 V)"]
             FAN2["Noctua NF-A8 5V #2<br/>(Boost Fan)"]
         end
         subgraph CTRL["Isolated Control Link"]
-            SSR_CTRL["SSR Control Side<br/>(GPIO / GND, 3.3 V)"]
+            SSR_CTRL["SSR Control Side<br/>(SSR GPIO / GND, 3.3 V)"]
         end
     end
 
     R1_OUT --> C_OUT
-    C_OUT --> PICO
+    C_OUT -->|"VSYS Pin 39"| PICO
     C_OUT --> FAN1
-    PICO <--> DS
+    PICO ---|"3V3 Pin 36"| PULL
+    PULL ---|"GP15 Pin 20"| T1
+    PICO ---|"GND Pin 38"| T1
+    T1 --- T2 --- T3 --- T4
     PICO -.->|"Opto-Isolated Trigger"| SSR_CTRL
     R2_OUT --> FAN2
 ```
 
-*Note: Mount each `47 µF 100 V` + `0.1 µF 100 V` capacitor pair with the shortest possible leads directly across `VIN` and `GND` on the `D45V5F5` boards—not inside the WAGO blocks.*
+*Note: Mount each `47 µF 100 V` + `0.1 µF 100 V` capacitor pair with the shortest possible leads directly across `VIN` and `GND` on the `D45V5F5` boards—not inside the WAGO blocks. Confirm the exact SSR control GPIO pin in `main.py` before wiring[cite: 3].*
 
 ### Power Protection & Decoupling Notes
 
 * **Headroom warning:** A 48 V LiFePO₄ pack with a 57.6 V charge ceiling leaves only **2.4 V** of margin against the 60 V SSR rating. Keep wiring short, fuse the positive feed upstream of the WAGO bus and verify clamping behaviour under load.
 * **Local decoupling:** Mount the `47 µF 100 V` low-ESR electrolytic and `0.1 µF 100 V` metallised polyester capacitors with the shortest possible leads directly across `VIN` and `GND` on each `D45V5F5` (not inside the WAGO blocks) to damp 1.1 MHz switching ripple and wire inductance. Place the `220 µF 10 V` electrolytic on Regulator 1's 5 V output near the Pico 2 W.
-* **TVS note:** `1.5KE62A` (53 V standoff / ~62 V clamping) is on order; confirm clamping vs. the 60 V SSR ceiling during bench validation.
+* **TVS note:** `1.5KE62A` (53 V standoff / ~62 V clamping) is on order; confirm clamping vs. the 60 V SSR ceiling during bench validation[cite: 3].
 
 ### Bill of Materials (Ordered — December 2026)
 
@@ -136,4 +145,110 @@ flowchart LR
 | Two | Noctua `NF-A8 5V` 80 mm Quiet Fan | 5 V enclosure cooling |
 | Two | 47 µF 100 V Low-ESR Electrolytic (`LC47U100`) | £0.52 total; mount at `VIN`/`GND` per regulator |
 | Two | 0.1 µF (100 nF) 100 V Metallised Polyester (`PS100N100`) | £0.26 total; parallel with 47 µF at `VIN`/`GND` |
-| One | 220 µF 10 V Low-ESR Electrolytic (`LC220U10`) | £0.12; 5 V output Wi
+| One | 220 µF 10 V Low-ESR Electrolytic (`LC220U10`) | £0.12; 5 V output Wi-Fi burst buffer |
+| Five | `1.5KE62A` Unidirectional TVS Diode (DO-201AD) | Surge suppression (verify margin vs. 60 V SSR)[cite: 3] |
+
+*(Still to confirm/add locally on bench: inline DC-rated fuse + holder, WAGO 221-415 blocks, 4.7 kΩ pull-up resistor and interconnect cabling[cite: 3].)*
+
+## Agent-Executable Runtime and Timing Specifications
+
+* **Watchdog Timeout:** 8000 ms (eight seconds). The hardware watchdog is fed on every iteration of the main loop.
+* **Exponential Backoff Sequence:** Initial backoff is 1.0 second, scaling by a multiplier of two up to a maximum cap of 60.0 seconds.
+* **Failure Threshold:** Reaching twenty consecutive failed connection attempts triggers an automatic hardware reset via `machine.reset()`.
+* **Sensor Polling Cycle:** Non-blocking 750 ms one-wire conversion delay followed by active task coordination[cite: 3].
+
+## MQTT Discovery and Data Contracts
+
+* **Master Availability Topic:** `homeassistant/sensor/pico_victron_controller/availability`
+* **Fan Relay Switch Topics:**
+  * Command: `homeassistant/switch/pico_victron_controller_relay/set`
+  * State: `homeassistant/switch/pico_victron_controller_relay/state`
+* **Operational Hysteresis Sliders (Configurable via MQTT):**
+  * Fan ON Threshold: `homeassistant/number/pico_victron_controller_fan_on/set`
+  * Fan OFF Threshold: `homeassistant/number/pico_victron_controller_fan_off/set`
+* **OTA Update Button Topics:**
+  * Command: `homeassistant/button/pico_victron_controller_ota/set`[cite: 3]
+
+## Required Files for a New Installation
+
+To set up the controller on a fresh device, ensure the following files and packages are placed on the Pico root:
+
+* **`boot.py`**: Headless boot sequence watchdog, OTA validation and rollback manager (v1.6.4).
+* **`main.py`**: Core application logic, async loop, hardware drivers and MQTT management (v1.6.4).
+* **`secrets.py`**: Local operational credentials.
+* **`ugit.py`**: Handles over-the-air firmware updates.
+* **`umqtt.simple`**: Installed via Thonny's package manager for MQTT communication[cite: 3].
+
+## Step-by-Step Installation Instructions
+
+### Step 1: Install MicroPython Firmware
+
+1. Download the official MicroPython UF2 firmware image for the **Raspberry Pi Pico 2 W**.
+2. Hold down the **BOOTSEL** button on your Pico 2 W and plug it into your computer via USB. It will mount as a mass storage drive named `RPI-RP2`.
+3. Drag and drop the downloaded `.uf2` file onto the `RPI-RP2` drive. The Pico will flash the firmware and reboot automatically[cite: 3].
+
+### Step 2: Install Required Libraries via Thonny
+
+1. Open Thonny and ensure your interpreter is set to **MicroPython (Raspberry Pi Pico)**.
+2. Go to **Tools > Manage packages...**.
+3. Search for `micropython-umqtt.simple` and install it directly to your device[cite: 3].
+
+### Step 3: Create and Copy `secrets.py`
+
+Create a file named `secrets.py` on your computer with your local network credentials and save it to the root of the Pico:
+
+```text
+wifiSsid = "YOUR_WIFI_SSID"
+wifiPassword = "YOUR_WIFI_PASSWORD"
+mqttBroker = "YOUR_HA_MQTT_IP_OR_HOST"
+mqttUser = "mqtt_username"
+mqttPassword = "mqtt_password"
+```
+
+### Step 4: Configure and Bootstrap `ugit.py`
+
+1. Ensure `ugit.py` is saved in the root of your Pico.
+2. Run the following setup commands in the Thonny REPL to link the device to your repository and generate the local configuration:
+
+```python
+import ugit
+ugit.create_config(
+    ssid="YOUR_WIFI_SSID",
+    password="YOUR_WIFI_PASSWORD",
+    user="YOUR_GITHUB_USERNAME",
+    repository="picoVictronTempController",
+    ignore=["/README.md", "/secrets.py", "/secrets_example.py", "/config.json", "/main_backup.py", "/LICENSE", "/.gitignore"]
+)
+```
+
+3. Execute the connection and initial sync command in the REPL to pull down your latest codebase (`boot.py` and `main.py`). The `time.sleep` loop prevents socket errors by ensuring the Wi-Fi is fully connected before fetching:
+
+```python
+import ugit
+import network
+import time
+
+wlan = network.WLAN(network.STA_IF)
+wlan.active(True)
+wlan.connect("YOUR_WIFI_SSID", "YOUR_WIFI_PASSWORD")
+
+while not wlan.isconnected():
+    print("Waiting for Wi-Fi to connect...")
+    time.sleep(1)
+
+print("Wi-Fi Connected!")
+ugit.pull_all(isconnected=True)
+```
+
+### Step 5: Final Verification and Boot
+
+1. Press `Ctrl+D` in the Thonny REPL to perform a soft reset.
+2. Confirm that the system initializes cleanly without any `ImportError` or missing module exceptions. You should see output similar to the following in the REPL console:
+
+```text
+MPY: soft reboot
+BOOT: boot.py v1.6.4 starting
+BOOT: Environment initialised
+```
+
+Once bootstrapped, all future code changes pushed to your repository can be deployed directly by pressing the "Update Firmware" button within Home Assistant[cite: 3].
