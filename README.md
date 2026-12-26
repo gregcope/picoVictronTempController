@@ -100,7 +100,7 @@ flowchart LR
         DS["4× DS18B20 Bus<br/>(3V3, GND, GP15 + 4.7 kΩ)"]
     end
 
-    subgraph RIGHT["Right Column"]
+    subgraph RIGHT["Opto Switched"]
         direction TB
         subgraph RAIL2["Rail 2: Switched 5 V"]
             R2_OUT["D45V5F5 #2 OUT (5 V)"]
