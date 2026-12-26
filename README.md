@@ -91,7 +91,7 @@ flowchart TB
 #### 2. 5 V / 3.3 V Rails, Control & Loads
 
 ```mermaid
-flowchart TB
+flowchart LR
     subgraph RAIL1["Rail 1: Always-On 5 V"]
         R1_OUT["D45V5F5 #1 OUT (5 V)"]
         C_OUT["220 µF 10 V LESR<br/>(Wi-Fi Burst Buffer)"]
@@ -243,3 +243,15 @@ BOOT: Environment initialised
 
 Once bootstrapped, all future code changes pushed to your repository can be deployed directly by pressing the "Update Firmware" button within Home Assistant.
 ````[cite: 3]
+
+---
+
+### What "Steering" Means Here
+There is no steering file in this repository, so if you mean **agent/repo steering** for this `README.md`, the active rules in it are:
+
+* **No local logging** during normal execution (avoids flash wear; telemetry goes over MQTT).
+* **Async-only** `asyncio` main loop (blocking I/O only during OTA downloads).
+* **OTA rollback gatekeeper** via `ota_pending.flag` and `boot.py` restoring `main_backup.py`.
+* **Eight-second watchdog**, exponential backoff (`1 s` → `60 s` cap) and reset after twenty failed connections.
+* **Three-sample median filter** + `0.3°C` delta threshold, with a hardcoded `50°C` failsafe.
+* **Parked hardware caveat:** verify GPIO assignments in `main.py` and confirm clamping/voltage margin on the 60 V SSR before energising[cite: 3].
